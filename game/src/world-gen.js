@@ -1,6 +1,8 @@
-// Sector generation: 14 star systems scattered over the survey chart, each holding 1-3
+// Sector generation: 14 star systems scattered over a dark sector, each holding 1-3
 // visitable sites (a planet, a wrecked station, or an anomaly). Everything is derived from
-// one seed, so the same sector is rebuilt identically on every load.
+// one seed, so the same sector is rebuilt identically on every load. Sites far from home
+// run richer than sites near it, so the map pays for going further — but the fuel to get
+// there is the price.
 
 import { makeRng, pick, randInt, shuffle } from './rng.js';
 
@@ -58,7 +60,7 @@ function makeSite(rng, systemName, index) {
   const kind = pick(rng, ['planet', 'planet', 'station', 'anomaly']);
   const richness = randInt(rng, 1, 4); // mineral yield band
   const finding = pick(rng, findingsFor(kind));
-  const fuelCache = kind === 'station' ? randInt(rng, 6, 12) : (rng() < 0.15 ? randInt(rng, 3, 6) : 0);
+  const fuelCache = kind === 'station' ? randInt(rng, 4, 7) : (rng() < 0.15 ? randInt(rng, 3, 6) : 0);
   return {
     id: `${systemName}-${index}`,
     kind,
@@ -106,17 +108,57 @@ export function generateSector(seed) {
     if (s.x - s.y < home.x - home.y) home = s;
   }
   home.visited = true;
+  // Richness follows distance from home: the far dark pays better than the doorstep.
+  // Applied after placement so the seeded layout itself never shifts.
+  for (const system of systems) {
+    const dist = Math.hypot(system.x - home.x, system.y - home.y);
+    const shift = dist >= 400 ? 1 : dist <= 170 ? -1 : 0;
+    if (shift !== 0) {
+      for (const site of system.sites) site.richness = Math.min(4, Math.max(1, site.richness + shift));
+    }
+  }
   // Background starfield, also seeded so screenshots are stable.
   const stars = [];
   for (let i = 0; i < 220; i += 1) {
     stars.push({ x: rng() * MAP_W, y: rng() * MAP_H, r: rng() * 1.4 + 0.3, a: 0.25 + rng() * 0.75 });
   }
-  return { seed, systems, homeId: home.id, stars };
+  // Presentation dressing from its own rng stream, so the layout draws above never shift:
+  // nebula washes, star tints, and a distinct look for every site (planet style and
+  // palette, station tilt, anomaly spin) for the renderer to draw places, not dots.
+  const dress = makeRng((seed ^ 0x9e3779b9) >>> 0);
+  const nebulae = [];
+  for (let i = 0; i < 4; i += 1) {
+    nebulae.push({
+      x: dress() * MAP_W,
+      y: dress() * MAP_H,
+      r: 130 + dress() * 170,
+      hue: i % 4,
+      a: 0.1 + dress() * 0.07,
+    });
+  }
+  for (const star of stars) star.tint = pick(dress, [0, 0, 0, 1, 2, 3]);
+  systems.forEach((system, si) => {
+    system.sites.forEach((site, ti) => {
+      const look = makeRng((seed * 31 + si * 101 + ti * 7 + 13) >>> 0);
+      if (site.kind === 'planet') {
+        site.look = {
+          style: pick(look, ['banded', 'banded', 'ringed', 'cratered', 'gloss']),
+          palette: randInt(look, 0, 5),
+          tilt: look() * 0.5 - 0.25,
+        };
+      } else if (site.kind === 'station') {
+        site.look = { tilt: look() * 0.7 - 0.35, broken: look() < 0.5 ? 0 : 1 };
+      } else {
+        site.look = { spin: 0.6 + look() * 0.9, core: randInt(look, 0, 2) };
+      }
+    });
+  });
+  return { seed, systems, homeId: home.id, stars, nebulae };
 }
 
 export function jumpCost(from, to) {
   const d = Math.hypot(from.x - to.x, from.y - to.y);
-  return Math.max(4, Math.ceil(d / 16));
+  return Math.max(5, Math.ceil(d / 10));
 }
 
 export function totalSites(sector) {

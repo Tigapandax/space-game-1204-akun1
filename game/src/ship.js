@@ -1,17 +1,18 @@
-// The survey ship and the rules of the run: fuel-limited jumps between systems, scans that
-// cost energy, docking that banks minerals and writes the discovery log. Win by filling the
-// catalog before the tanks run dry; lose by stranding with no reachable system and no fuel
-// source at hand. This module is pure logic (no DOM), so tests can fly the same rules.
+// The lanternship and the rules of the run. The colony fleet is coming blind; you fly
+// ahead of it, lighting one lantern at each discovery. Fuel-limited jumps between systems,
+// scans that cost energy, docking that banks minerals and writes the discovery log. Light
+// twelve lanterns before the tanks run dry, or strand and the fleet arrives in the dark.
+// This module is pure logic (no DOM), so tests can fly the same rules.
 
 import { CATALOG_TARGET, jumpCost } from './world-gen.js';
 
-export const START_FUEL = 90;
+export const START_FUEL = 54; // the depot is dry: the lanternship launches on partial tanks
 export const MAX_FUEL = 110;
 export const START_ENERGY = 100;
 export const MAX_ENERGY = 100;
 export const SCAN_ENERGY = 12;
 export const REFINE_MINERALS = 6; // minerals spent per refine
-export const REFINE_FUEL = 12; // fuel gained per refine
+export const REFINE_FUEL = 8; // fuel gained per refine
 export const ENERGY_PER_JUMP = 6; // reactors recharge a little on every jump
 
 export const PHASE_PLAY = 'play';
@@ -31,8 +32,9 @@ export function newRun(sector) {
     docks: 0,
     log: [
       {
-        title: 'Survey opened',
-        body: `Charted ${sector.systems.length} systems. Fill the catalog with ${CATALOG_TARGET} discoveries before the tanks run dry.`,
+        title: 'Lanternship away',
+        body: `The fleet follows blind through ${sector.systems.length} systems of dark. Light ${CATALOG_TARGET} lanterns — one per discovery — before the tanks run dry.`,
+        tag: 'info',
       },
     ],
     phase: PHASE_PLAY,
@@ -55,7 +57,13 @@ function hasFuelSourceHere(run) {
   const here = currentSystem(run);
   if (here.sites.some((site) => !site.docked && site.fuelCache > 0)) return true;
   if (here.sites.some((site) => site.docked && site.kind === 'station') && run.minerals >= REFINE_MINERALS) return true;
-  return false;
+  // An undocked station is a fuel source too: docking it banks minerals, and with what is
+  // already in the hold that can be enough to refine — stranding a player in front of an
+  // untouched station would be a lie.
+  return here.sites.some(
+    (site) => !site.docked && site.kind === 'station'
+      && run.minerals + site.richness * 2 + (site.scanned ? 2 : 0) >= REFINE_MINERALS,
+  );
 }
 
 export function checkStranded(run) {
@@ -65,8 +73,9 @@ export function checkStranded(run) {
   if (hasFuelSourceHere(run)) return false;
   run.phase = PHASE_STRANDED;
   run.log.push({
-    title: 'Stranded',
-    body: `Tanks dry at ${currentSystem(run).name} with ${run.catalog}/${CATALOG_TARGET} discoveries logged. The survey beacon keeps blinking.`,
+    title: 'Lanterns dark',
+    body: `Tanks dry at ${currentSystem(run).name} with ${run.catalog}/${CATALOG_TARGET} lanterns lit. The beacon keeps blinking for a fleet that cannot see it.`,
+    tag: 'info',
   });
   return true;
 }
@@ -89,7 +98,8 @@ export function jumpTo(run, systemId) {
   if (firstVisit) {
     run.log.push({
       title: `Arrived: ${to.name}`,
-      body: `${to.sites.length} site${to.sites.length === 1 ? '' : 's'} on local sensors. Scan before docking to learn what is worth the stop.`,
+      body: `${to.sites.length} site${to.sites.length === 1 ? '' : 's'} on local sensors. Scan before docking — fuel is the fleet's road.`,
+      tag: 'info',
     });
   }
   checkStranded(run);
@@ -104,7 +114,8 @@ export function scanSite(run, site) {
   site.scanned = true;
   run.log.push({
     title: `Scan: ${site.name}`,
-    body: `${site.kind === 'planet' ? 'Surface survey' : site.kind === 'station' ? 'Wreck survey' : 'Signal survey'} reads richness ${site.richness}/4${site.fuelCache > 0 ? `, fuel cache +${site.fuelCache}` : ''}. ${site.finding}.`,
+    body: `${site.kind === 'planet' ? 'Surface scan' : site.kind === 'station' ? 'Wreck scan' : 'Signal scan'} reads richness ${site.richness}/4${site.fuelCache > 0 ? `, fuel cache +${site.fuelCache}` : ''}. ${site.finding}.`,
+    tag: 'scan',
   });
   return { ok: true };
 }
@@ -122,14 +133,16 @@ export function dockSite(run, site) {
   }
   run.catalog += 1;
   run.log.push({
-    title: `Discovery ${run.catalog}/${CATALOG_TARGET}: ${site.name}`,
+    title: `Lantern ${run.catalog}/${CATALOG_TARGET} lit: ${site.name}`,
     body: `Logged ${site.finding}. Banked +${minerals} minerals.${fuelNote}`,
+    tag: 'lantern',
   });
   if (run.catalog >= CATALOG_TARGET) {
     run.phase = PHASE_WIN;
     run.log.push({
-      title: 'Catalog complete',
-      body: `Survey finished with ${run.fuel} fuel to spare after ${run.jumps} jumps. The chart goes home.`,
+      title: 'Twelve lanterns lit',
+      body: `The last lantern catches with ${run.fuel} fuel to spare after ${run.jumps} jumps. Behind you, the fleet has its road home.`,
+      tag: 'lantern',
     });
   } else {
     checkStranded(run);
@@ -153,10 +166,11 @@ export function refineFuel(run) {
   run.log.push({
     title: 'Refined fuel',
     body: `Cracked ${REFINE_MINERALS} minerals into +${REFINE_FUEL} fuel at the station rig.`,
+    tag: 'info',
   });
   return { ok: true };
 }
 
-export function surveyScore(run) {
+export function lanternScore(run) {
   return run.catalog * 100 + run.minerals * 2 + run.fuel + (run.phase === PHASE_WIN ? 250 : 0);
 }

@@ -1,6 +1,7 @@
 // Input and view state: mouse selection on the chart, panel buttons, keyboard shortcuts,
-// and the ship's drift animation between systems. Rules live in ship.js; this layer only
-// turns gestures into rule calls and keeps the ship gliding.
+// the lanternship's drift animation between systems, and the scan/lantern effects that
+// answer each action. Rules live in ship.js; this layer only turns gestures into rule
+// calls and keeps the ship gliding.
 
 import { MAP_W, jumpCost } from './world-gen.js';
 import { jumpTo, scanSite, dockSite, refineFuel, currentSystem, checkStranded, PHASE_WIN, PHASE_STRANDED } from './ship.js';
@@ -15,6 +16,7 @@ export function newView(run) {
     shipX: home.x,
     shipY: home.y,
     transit: null,
+    fx: null,
     time: 0,
     buttons: [],
   };
@@ -63,8 +65,10 @@ export function doScan(run, view) {
   const site = currentSystem(run).sites[view.siteIndex];
   if (!site) return;
   const result = scanSite(run, site);
-  if (result.ok) sfxScan();
-  else sfxDeny();
+  if (result.ok) {
+    sfxScan();
+    view.fx = { kind: 'scan', systemId: run.at, siteIndex: view.siteIndex, t: 0 };
+  } else sfxDeny();
   afterAction(run, view);
 }
 
@@ -73,8 +77,10 @@ export function doDock(run, view) {
   const site = currentSystem(run).sites[view.siteIndex];
   if (!site) return;
   const result = dockSite(run, site);
-  if (result.ok) sfxDock();
-  else sfxDeny();
+  if (result.ok) {
+    sfxDock();
+    view.fx = { kind: 'lantern', systemId: run.at, siteIndex: view.siteIndex, t: 0, catalog: run.catalog, name: site.name };
+  } else sfxDeny();
   afterAction(run, view);
 }
 
@@ -88,6 +94,10 @@ export function doRefine(run, view) {
 
 export function updateView(run, view, dt) {
   view.time += dt;
+  if (view.fx) {
+    view.fx.t += dt / 1.1;
+    if (view.fx.t >= 1) view.fx = null;
+  }
   if (view.transit) {
     view.transit.t += dt;
     const k = Math.min(1, view.transit.t / view.transit.duration);

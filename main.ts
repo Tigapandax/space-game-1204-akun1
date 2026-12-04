@@ -1,4 +1,4 @@
-// Drift Survey handover (Node 22, standard library only): copy game/ and screenshots/ beside
+// Twelve Lanterns handover (Node 22, standard library only): copy game/ and screenshots/ beside
 // this file into /output, then write /output/dossier.json with the vendored make.fun library.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
